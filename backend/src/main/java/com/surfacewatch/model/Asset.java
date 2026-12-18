@@ -62,6 +62,9 @@ public class Asset {
     @Column(nullable = false)
     private double riskScore;
 
+    @Column(columnDefinition = "TEXT")
+    private String riskBreakdownJson;
+
     @Column(nullable = false, updatable = false)
     private Instant firstSeenAt;
 
