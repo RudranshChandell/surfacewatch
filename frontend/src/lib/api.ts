@@ -198,6 +198,13 @@ export interface SimulateChangeResponse {
   asset: Asset;
 }
 
+export interface ResetDemoResponse {
+  removedSimulatedAsset: boolean;
+  resetTicketApprovals: number;
+  message: string;
+  timestamp: string;
+}
+
 export class ApiError extends Error {
   status: number;
   errorCode?: string;
@@ -302,6 +309,11 @@ export const api = {
     }),
   simulateChange: () =>
     requestJson<SimulateChangeResponse>("/api/scans/simulate-change", {
+      method: "POST",
+      headers: { "X-Actor": "secops-dashboard" },
+    }),
+  resetDemo: () =>
+    requestJson<ResetDemoResponse>("/api/demo/reset", {
       method: "POST",
       headers: { "X-Actor": "secops-dashboard" },
     }),

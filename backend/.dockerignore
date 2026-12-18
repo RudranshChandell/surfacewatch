@@ -1,0 +1,6 @@
+target/
+.git/
+*.log
+*.class
+.idea/
+.vscode/

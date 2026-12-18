@@ -102,14 +102,14 @@ const NODE_STYLES: Record<string, ColorStyle> = {
   },
 };
 
-const NODE_WIDTH = 188;
+const NODE_WIDTH = 228;
 const NODE_HEIGHT = 56;
 const COLUMN_X = {
-  0: 40, // Org
-  1: 300, // Assets / Shadow Assets
-  2: 560, // Technologies
-  3: 820, // CVEs
-  4: 1080, // Third Parties
+  0: 36, // Org
+  1: 318, // Assets / Shadow Assets
+  2: 604, // Technologies
+  3: 890, // CVEs
+  4: 1176, // Third Parties
 };
 
 function getColorKey(node: GraphNode): string {
@@ -136,8 +136,8 @@ export function AttackGraph({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hiddenKinds, setHiddenKinds] = useState<Record<string, boolean>>({});
-  const [zoom, setZoom] = useState(0.86);
-  const [pan, setPan] = useState({ x: 12, y: 12 });
+  const [zoom, setZoom] = useState(0.84);
+  const [pan, setPan] = useState({ x: 8, y: 10 });
   const dragRef = useRef<{
     active: boolean;
     startX: number;
@@ -211,15 +211,55 @@ export function AttackGraph({
   }, [graph, hiddenKinds]);
 
   const activeFocusId = hoveredNodeId || selectedNodeId;
-  const connectedIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (!activeFocusId) return ids;
-    ids.add(activeFocusId);
-    for (const edge of visibleEdges) {
-      if (edge.source === activeFocusId) ids.add(edge.target);
-      if (edge.target === activeFocusId) ids.add(edge.source);
+  const { connectedIds, highlightedEdgeIds } = useMemo(() => {
+    const nodes = new Set<string>();
+    const edges = new Set<string>();
+    if (!activeFocusId) {
+      return { connectedIds: nodes, highlightedEdgeIds: edges };
     }
-    return ids;
+
+    // Build adjacency lists for transitive upstream and downstream traversal
+    const outgoing = new Map<string, typeof visibleEdges>();
+    const incoming = new Map<string, typeof visibleEdges>();
+    for (const edge of visibleEdges) {
+      const outList = outgoing.get(edge.source) ?? [];
+      outList.push(edge);
+      outgoing.set(edge.source, outList);
+
+      const inList = incoming.get(edge.target) ?? [];
+      inList.push(edge);
+      incoming.set(edge.target, inList);
+    }
+
+    nodes.add(activeFocusId);
+
+    // Walk downstream
+    const downQueue = [activeFocusId];
+    while (downQueue.length > 0) {
+      const current = downQueue.shift()!;
+      for (const edge of outgoing.get(current) ?? []) {
+        edges.add(edge.id);
+        if (!nodes.has(edge.target)) {
+          nodes.add(edge.target);
+          downQueue.push(edge.target);
+        }
+      }
+    }
+
+    // Walk upstream
+    const upQueue = [activeFocusId];
+    while (upQueue.length > 0) {
+      const current = upQueue.shift()!;
+      for (const edge of incoming.get(current) ?? []) {
+        edges.add(edge.id);
+        if (!nodes.has(edge.source)) {
+          nodes.add(edge.source);
+          upQueue.push(edge.source);
+        }
+      }
+    }
+
+    return { connectedIds: nodes, highlightedEdgeIds: edges };
   }, [activeFocusId, visibleEdges]);
 
   const selectedNode = selectedNodeId ? nodeMap.get(selectedNodeId) ?? null : null;
@@ -284,8 +324,8 @@ export function AttackGraph({
   };
 
   const resetView = () => {
-    setZoom(0.86);
-    setPan({ x: 12, y: 12 });
+    setZoom(0.84);
+    setPan({ x: 8, y: 10 });
     setSelectedNodeId(null);
   };
 
@@ -461,9 +501,7 @@ export function AttackGraph({
                   const dx = Math.max(40, (x2 - x1) * 0.5);
 
                   const isHighlighted =
-                    !!activeFocusId &&
-                    (edge.source === activeFocusId ||
-                      edge.target === activeFocusId);
+                    !!activeFocusId && highlightedEdgeIds.has(edge.id);
                   const isDimmed = !!activeFocusId && !isHighlighted;
                   const isFilteredFp = edge.label === "FILTERED_FP";
 
@@ -474,16 +512,18 @@ export function AttackGraph({
                       fill="none"
                       stroke={
                         isHighlighted
-                          ? "#22d3ee"
+                          ? isFilteredFp
+                            ? "#34d399"
+                            : "#22d3ee"
                           : isFilteredFp
                           ? "#10b981"
                           : edge.label === "SHADOW_ATTRIBUTED"
                           ? "#f59e0b"
                           : "#334155"
                       }
-                      strokeWidth={isHighlighted ? 2.2 : 1.3}
+                      strokeWidth={isHighlighted ? 2.6 : 1.3}
                       strokeDasharray={isFilteredFp ? "4 4" : undefined}
-                      opacity={isDimmed ? 0.14 : isHighlighted ? 1 : 0.65}
+                      opacity={isDimmed ? 0.1 : isHighlighted ? 1 : 0.65}
                       markerEnd={
                         isHighlighted
                           ? "url(#arrow-active)"
@@ -514,7 +554,7 @@ export function AttackGraph({
                       onMouseLeave={() => setHoveredNodeId(null)}
                       style={{
                         cursor: "pointer",
-                        opacity: isDimmed ? 0.28 : 1,
+                        opacity: isDimmed ? 0.18 : 1,
                         transition: "opacity 150ms ease",
                       }}
                     >
@@ -523,8 +563,20 @@ export function AttackGraph({
                         height={node.height}
                         rx={10}
                         fill={style.fill}
-                        stroke={isSelected ? "#ffffff" : style.stroke}
-                        strokeWidth={isSelected ? 2.2 : 1.3}
+                        stroke={
+                          isSelected
+                            ? "#ffffff"
+                            : activeFocusId && connectedIds.has(node.id)
+                            ? style.stroke
+                            : style.stroke
+                        }
+                        strokeWidth={
+                          isSelected
+                            ? 2.4
+                            : activeFocusId && connectedIds.has(node.id)
+                            ? 2.0
+                            : 1.3
+                        }
                       />
                       <circle
                         cx={14}
@@ -539,7 +591,7 @@ export function AttackGraph({
                         fontSize={11.5}
                         fontWeight={600}
                       >
-                        {truncate(node.label, 21)}
+                        {truncate(node.label, 29)}
                       </text>
                       <text
                         x={12}
@@ -548,7 +600,7 @@ export function AttackGraph({
                         fontSize={9.5}
                         fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
-                        {truncate(node.subtitle, 27)}
+                        {truncate(node.subtitle, 34)}
                       </text>
                     </g>
                   );

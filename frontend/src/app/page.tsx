@@ -7,6 +7,7 @@ import {
   Ban,
   CheckCircle2,
   ClipboardList,
+  Download,
   EyeOff,
   Flame,
   Gauge,
@@ -14,6 +15,7 @@ import {
   Globe,
   Network,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Webhook,
@@ -38,6 +40,7 @@ import {
   formatRelativeTime,
 } from "@/lib/api";
 import { AttackGraph } from "@/components/AttackGraph";
+import { downloadExecutiveReport } from "@/lib/exportReport";
 import { AssetsApisTab } from "@/components/AssetsApisTab";
 import { VulnerabilitiesTab } from "@/components/VulnerabilitiesTab";
 import { ThirdPartiesTab } from "@/components/ThirdPartiesTab";
@@ -88,6 +91,7 @@ export default function SurfaceWatchDashboard() {
   const [guardTarget, setGuardTarget] = useState("evil-external.com");
   const [guardBusy, setGuardBusy] = useState(false);
   const [driftBusy, setDriftBusy] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [guardBanner, setGuardBanner] = useState<GuardBanner | null>(null);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
 
@@ -236,6 +240,47 @@ export default function SurfaceWatchDashboard() {
     }
   };
 
+  const handleExportReport = () => {
+    downloadExecutiveReport({
+      overview,
+      assets,
+      apis,
+      vulnerabilities,
+      thirdParties,
+      evaluation,
+    });
+    setGuardBanner({
+      tone: "allowed",
+      title: "Executive Report Exported",
+      message:
+        "Downloaded surfacewatch-executive-report.md from currently loaded live telemetry.",
+    });
+  };
+
+  const handleResetDemo = async () => {
+    setResetBusy(true);
+    setGuardBanner(null);
+    try {
+      const res = await api.resetDemo();
+      setGuardBanner({
+        tone: "allowed",
+        title: "Demo Reset Complete",
+        message: `${res.message} Simulated asset removed: ${res.removedSimulatedAsset ? "yes" : "no"} • Ticket approvals reset: ${res.resetTicketApprovals}.`,
+      });
+      await loadAll();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setGuardBanner({
+          tone: "error",
+          title: err.status === 0 ? "Backend Offline" : `Reset Error (${err.status})`,
+          message: err.message,
+        });
+      }
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   const topRiskyAsset = useMemo(
     () => (assets.length > 0 ? assets[0] : null),
     [assets]
@@ -342,6 +387,16 @@ export default function SurfaceWatchDashboard() {
 
               <button
                 type="button"
+                onClick={handleExportReport}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-cyan-500/40 hover:text-white"
+                title="Download Markdown executive report"
+              >
+                <Download className="h-3.5 w-3.5 text-cyan-400" />
+                Export Report
+              </button>
+
+              <button
+                type="button"
                 onClick={() => void loadAll()}
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-cyan-500/40 hover:text-white"
                 title={lastSynced ? `Last synced ${lastSynced}` : "Refresh"}
@@ -373,10 +428,22 @@ export default function SurfaceWatchDashboard() {
                 Try api.aurum-bank-mock.in (200)
               </button>
             </div>
-            <span className="font-mono text-[10px] text-slate-500">
-              API: {API_BASE_URL}
-              {lastSynced ? ` • Synced ${lastSynced}` : ""}
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => void handleResetDemo()}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 text-[10px] font-medium text-slate-400 transition hover:border-amber-500/40 hover:text-amber-200 disabled:opacity-50"
+                title="Clear simulated drift asset and reset ticket approvals"
+              >
+                <RotateCcw className="h-3 w-3" />
+                {resetBusy ? "Resetting..." : "Reset Demo"}
+              </button>
+              <span className="font-mono text-[10px] text-slate-500">
+                API: {API_BASE_URL}
+                {lastSynced ? ` • Synced ${lastSynced}` : ""}
+              </span>
+            </div>
           </div>
 
           {/* Guard / Drift Result Alert */}
