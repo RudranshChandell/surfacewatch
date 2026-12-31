@@ -94,6 +94,9 @@ export default function SurfaceWatchDashboard() {
   const [resetBusy, setResetBusy] = useState(false);
   const [guardBanner, setGuardBanner] = useState<GuardBanner | null>(null);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
+  const [wakeAttempt, setWakeAttempt] = useState(0);
+  const isRemoteBackend = !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(API_BASE_URL);
+  const isWaking = isRemoteBackend && online === false && wakeAttempt < 24;
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -140,9 +143,11 @@ export default function SurfaceWatchDashboard() {
       setGraph(graphRes);
       setEvaluation(evalRes);
       setLastSynced(new Date().toLocaleTimeString());
+      setWakeAttempt(0);
     } catch {
       setOnline(false);
       setHealth(null);
+      setWakeAttempt((prev) => prev + 1);
     } finally {
       setLoading(false);
     }
@@ -151,6 +156,14 @@ export default function SurfaceWatchDashboard() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isWaking) return;
+    const timer = window.setTimeout(() => {
+      void loadAll();
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [isWaking, wakeAttempt, loadAll]);
 
   const handleGuardScan = async (targetOverride?: string) => {
     const target = (targetOverride ?? guardTarget).trim();
@@ -317,8 +330,8 @@ export default function SurfaceWatchDashboard() {
                 className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
                   online === true
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                    : online === null
-                    ? "border-slate-700 bg-slate-800/70 text-slate-300"
+                    : online === null || isWaking
+                    ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
                     : "border-rose-500/30 bg-rose-500/10 text-rose-300"
                 }`}
               >
@@ -326,8 +339,8 @@ export default function SurfaceWatchDashboard() {
                   className={`h-2 w-2 rounded-full ${
                     online === true
                       ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
-                      : online === null
-                      ? "animate-pulse bg-slate-400"
+                      : online === null || isWaking
+                      ? "animate-pulse bg-amber-400"
                       : "bg-rose-400"
                   }`}
                 />
@@ -336,6 +349,8 @@ export default function SurfaceWatchDashboard() {
                     ? "Backend Online"
                     : online === null
                     ? "Connecting..."
+                    : isWaking
+                    ? "Waking Backend..."
                     : "Backend Offline"}
                 </span>
                 {health?.aiProvider && online === true && (
@@ -482,16 +497,40 @@ export default function SurfaceWatchDashboard() {
             </div>
           )}
 
-          {/* Offline Notice */}
+          {/* Cold-start / Offline Notice */}
           {online === false && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 px-4 py-3 text-xs text-rose-200">
-              Backend is currently offline at{" "}
-              <span className="font-mono">{API_BASE_URL}</span>. Run{" "}
-              <span className="font-mono text-white">
-                .\mvnw.cmd spring-boot:run
-              </span>{" "}
-              inside <span className="font-mono">backend/</span> (with Docker
-              Compose up) and click <strong>Refresh</strong>.
+            <div
+              className={`rounded-xl border px-4 py-3 text-xs ${
+                isWaking
+                  ? "border-amber-500/30 bg-amber-950/30 text-amber-200"
+                  : "border-rose-500/30 bg-rose-950/30 text-rose-200"
+              }`}
+            >
+              {isWaking ? (
+                <>
+                  Waking up the cloud backend at{" "}
+                  <span className="font-mono">{API_BASE_URL}</span> (Render free
+                  tier cold start takes ~30–60s). Auto-connecting — retry{" "}
+                  <span className="font-mono">{wakeAttempt}/24</span>…
+                </>
+              ) : isRemoteBackend ? (
+                <>
+                  Could not reach the cloud backend at{" "}
+                  <span className="font-mono">{API_BASE_URL}</span>. It may
+                  still be starting up — click <strong>Refresh</strong> to try
+                  again.
+                </>
+              ) : (
+                <>
+                  Backend is currently offline at{" "}
+                  <span className="font-mono">{API_BASE_URL}</span>. Run{" "}
+                  <span className="font-mono text-white">
+                    .\mvnw.cmd spring-boot:run
+                  </span>{" "}
+                  inside <span className="font-mono">backend/</span> (with Docker
+                  Compose up) and click <strong>Refresh</strong>.
+                </>
+              )}
             </div>
           )}
         </header>
